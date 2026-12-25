@@ -4,13 +4,56 @@ import { promises as fsp } from 'fs';
 import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { Agent } from 'undici';
 
 const DEMUCS_SERVICE_URL =
     process.env.DEMUCS_SERVICE_URL || 'http://127.0.0.1:8099';
 const DEMUCS_SHARED_MOUNT =
     process.env.DEMUCS_SHARED_MOUNT || '/shared-temp';
+const DEMUCS_TIMEOUT_MS = Number(
+    process.env.DEMUCS_TIMEOUT_MS || 15 * 60 * 1000,
+);
+const DEMUCS_HEADERS_TIMEOUT_MS = Number(
+    process.env.DEMUCS_HEADERS_TIMEOUT_MS || DEMUCS_TIMEOUT_MS,
+);
+const demucsFetchDispatcher = new Agent({
+    headersTimeout: DEMUCS_HEADERS_TIMEOUT_MS,
+    bodyTimeout: DEMUCS_TIMEOUT_MS,
+    connectTimeout: 30_000,
+});
 
-function toDemucsSharedPath(localPath) {
+export async function postToDemucs(body, failureMessage) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), DEMUCS_TIMEOUT_MS);
+
+    try {
+        const response = await fetch(`${DEMUCS_SERVICE_URL}/separate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+            dispatcher: demucsFetchDispatcher,
+        });
+
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.ok) {
+            throw new Error(payload.error || failureMessage);
+        }
+
+        return payload;
+    } catch (error) {
+        if (error?.name === 'AbortError') {
+            throw new Error(
+                `Demucs timeout: proses melebihi ${Math.max(1, Math.ceil(DEMUCS_TIMEOUT_MS / 60000))} menit.`,
+            );
+        }
+        throw error;
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+export function toDemucsSharedPath(localPath) {
     if (!localPath) return localPath;
     if (localPath.startsWith('/tmp/')) {
         return localPath.replace('/tmp/', `${DEMUCS_SHARED_MOUNT}/`);
@@ -133,21 +176,13 @@ export async function applyPitchShift(inputPath, semitones) {
 export async function applyKaraoke(inputPath, keepVocals = false) {
     const stemType = keepVocals ? 'vocals' : 'no_vocals';
 
-    const response = await fetch(`${DEMUCS_SERVICE_URL}/separate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+    const payload = await postToDemucs(
+        {
             input_path: toDemucsSharedPath(inputPath),
             stem_type: stemType,
-        }),
-    });
-
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || !payload.ok) {
-        throw new Error(
-            payload.error || 'Demucs service gagal memproses audio.',
-        );
-    }
+        },
+        'Demucs service gagal memproses audio.',
+    );
 
     const wavPath = payload.result_path;
 
@@ -216,19 +251,13 @@ export async function applyKaraokeVideo(inputPath, keepVocals = false) {
     });
 
     // 2. Process audio with Demucs service
-    const response = await fetch(`${DEMUCS_SERVICE_URL}/separate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+    const payload = await postToDemucs(
+        {
             input_path: toDemucsSharedPath(audioPath),
             stem_type: stemType,
-        }),
-    });
-
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || !payload.ok) {
-        throw new Error(payload.error || 'Demucs service gagal memproses video.');
-    }
+        },
+        'Demucs service gagal memproses video.',
+    );
 
     // 3. Get processed audio
     const processedAudioPath = payload.result_path;
