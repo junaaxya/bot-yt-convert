@@ -5,6 +5,7 @@ import { tempPath, writeStreamToFile } from '../utils/temp.js';
 import YtDlpWrap from 'yt-dlp-wrap';
 import { promises as fsp } from 'fs';
 import ffmpegBin from 'ffmpeg-static';
+import { parseYouTubeError } from './youtubeError.js';
 
 // Ambil constructor yg benar (mengatasi masalah CJS/ESM interop)
 const YtDlpWrapCtor = YtDlpWrap.default || YtDlpWrap;
@@ -94,99 +95,6 @@ async function checkNeedsConversion(filePath) {
         );
         return true; // If we can't probe, assume conversion is needed
     }
-}
-
-/**
- * Parse YouTube error and return user-friendly Indonesian message
- * @param {Error} error - The error object
- * @returns {string} - User-friendly error message in Indonesian
- */
-function parseYouTubeError(error) {
-    const msg = String(error?.message || error || '').toLowerCase();
-
-    // Regional lock
-    if (
-        msg.includes('not available') ||
-        msg.includes('country') ||
-        msg.includes('geo') ||
-        msg.includes('region')
-    ) {
-        return '❌ Video tidak tersedia di Indonesia (regional lock). Coba video lain.';
-    }
-
-    // Private video
-    if (
-        msg.includes('private') ||
-        msg.includes('sign in') ||
-        msg.includes('login')
-    ) {
-        return '❌ Video ini privat atau butuh login. Pastikan video bersifat publik.';
-    }
-
-    // Age restricted
-    if (
-        msg.includes('age') ||
-        msg.includes('confirm your age') ||
-        msg.includes('mature')
-    ) {
-        return '❌ Video ini dibatasi usia (18+). Tidak bisa diunduh.';
-    }
-
-    // Removed/Deleted
-    if (
-        msg.includes('removed') ||
-        msg.includes('deleted') ||
-        msg.includes('no longer available') ||
-        msg.includes('unavailable')
-    ) {
-        return '❌ Video sudah dihapus atau tidak tersedia di YouTube.';
-    }
-
-    // Copyright
-    if (
-        msg.includes('copyright') ||
-        msg.includes('blocked') ||
-        msg.includes('claim')
-    ) {
-        return '❌ Video diblokir karena masalah hak cipta.';
-    }
-
-    // Duration filter
-    if (msg.includes('duration') || msg.includes('too long')) {
-        return `❌ Video terlalu panjang (maks ${Math.round(CONFIG.MAX_DURATION_SEC / 60)} menit).`;
-    }
-
-    // Size filter
-    if (
-        msg.includes('filesize') ||
-        msg.includes('too large') ||
-        msg.includes('size')
-    ) {
-        return `❌ File terlalu besar (maks ${CONFIG.MAX_FILE_MB} MB).`;
-    }
-
-    // Bot/Captcha (will trigger fallback)
-    if (
-        msg.includes('bot') ||
-        msg.includes('captcha') ||
-        msg.includes('signature') ||
-        msg.includes('extract')
-    ) {
-        return null; // Return null to signal "try fallback"
-    }
-
-    // Live stream
-    if (msg.includes('live') || msg.includes('premiere')) {
-        return '❌ Live stream atau premiere tidak bisa diunduh. Tunggu sampai selesai.';
-    }
-
-    // Invalid URL
-    if (msg.includes('invalid') || msg.includes('url')) {
-        return '❌ URL YouTube tidak valid. Pastikan link benar.';
-    }
-
-    // Generic fallback
-    return null; // Return null to signal "try fallback first"
 }
 
 // <-- TAMBAHAN: Fungsi fallback yt-dlp untuk MP3
