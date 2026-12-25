@@ -2,3 +2,5 @@ node_modules/
 Dockerfile
 .Dockerfile
 docker-compose.yml
+__pycache__/
+*.pyc

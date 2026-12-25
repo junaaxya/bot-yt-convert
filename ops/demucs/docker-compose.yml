@@ -1,0 +1,19 @@
+services:
+  demucs-gpu:
+    build:
+      context: ../..
+      dockerfile: ops/demucs/Dockerfile
+    container_name: bot-main-demucs
+    restart: unless-stopped
+    runtime: nvidia
+    environment:
+      - SHARED_TEMP=/shared-temp
+      - HOST_SHARED_TEMP=/tmp
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    volumes:
+      - /mnt/data/bot-main/temp:/shared-temp
+      - /mnt/data/bot-main/models/demucs:/root/.cache/torch
+      - /mnt/data/bot-main/models/huggingface:/root/.cache/huggingface
+    ports:
+      - "127.0.0.1:8099:8099"
